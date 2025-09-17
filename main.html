@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Enkripsi & Dekripsi Interaktif</title>
+</head>
+
+<body>
+
+    <h1>Alat Enkripsi & Dekripsi AES-256-CBC</h1>
+    <p>Gunakan salt yang sama untuk mengenkripsi dan mendekripsi pesan Anda.</p>
+
+    <hr>
+
+    <label for="salt"><b>Salt (Kunci Rahasia):</b></label><br>
+    <input type="text" id="salt" size="50" value="super-secret-salt-123">
+
+    <hr>
+
+    <h2>1. Enkripsi</h2>
+    <label for="plainText">Teks yang akan dienkripsi:</label><br>
+    <textarea id="plainText" rows="4" cols="50">Ini adalah pesan rahasia! 🤫</textarea><br><br>
+    <button id="encryptButton">Enkripsi Teks</button>
+
+    <h4>Hasil Enkripsi:</h4>
+    <p id="encryptResult" style="word-break: break-all;">(Hasil akan muncul di sini)</p>
+
+    <hr>
+
+    <h2>2. Dekripsi</h2>
+    <label for="encryptedText">Teks yang akan didekripsi:</label><br>
+    <textarea id="encryptedText" rows="4" cols="50"></textarea><br><br>
+    <button id="decryptButton">Dekripsi Teks</button>
+
+    <h4>Hasil Dekripsi:</h4>
+    <p id="decryptResult">(Hasil akan muncul di sini)</p>
+
+    <script>
+        // --- Fungsi Inti Kriptografi (Sama seperti sebelumnya) ---
+
+        // Mengubah ArrayBuffer menjadi string hex
+        function bufferToHex(buffer) {
+            return Array.from(new Uint8Array(buffer))
+                .map(b => b.toString(16).padStart(2, '0'))
+                .join('');
+        }
+
+        // Mengubah string hex menjadi ArrayBuffer (dalam bentuk Uint8Array)
+        function hexToBuffer(hexString) {
+            const bytes = new Uint8Array(hexString.length / 2);
+            for (let i = 0; i < hexString.length; i += 2) {
+                bytes[i / 2] = parseInt(hexString.substr(i, 2), 16);
+            }
+            return bytes;
+        }
+
+        async function createKey(salt) {
+            const encoder = new TextEncoder();
+            const keyMaterial = await window.crypto.subtle.importKey(
+                'raw',
+                encoder.encode(salt),
+                { name: 'PBKDF2' },
+                false,
+                ['deriveKey']
+            );
+
+            return window.crypto.subtle.deriveKey(
+                {
+                    "name": "PBKDF2",
+                    "salt": encoder.encode("a-fixed-salt-for-pbkdf2"),
+                    "iterations": 100000,
+                    "hash": "SHA-256"
+                },
+                keyMaterial,
+                { "name": "AES-CBC", "length": 256 },
+                true,
+                ["encrypt", "decrypt"]
+            );
+        }
+
+        async function encrypt(text, salt) {
+            const key = await createKey(salt);
+            const iv = window.crypto.getRandomValues(new Uint8Array(16));
+            const encoder = new TextEncoder();
+            const encryptedData = await window.crypto.subtle.encrypt(
+                { name: "AES-CBC", iv: iv },
+                key,
+                encoder.encode(text)
+            );
+            return bufferToHex(iv) + ':' + bufferToHex(encryptedData);
+        }
+
+        async function decrypt(encryptedText, salt) {
+            const key = await createKey(salt);
+            const parts = encryptedText.split(':');
+            if (parts.length !== 2) throw new Error('Format teks terenkripsi tidak valid.');
+
+            const iv = hexToBuffer(parts[0]);
+            const encryptedData = hexToBuffer(parts[1]);
+
+            const decryptedData = await window.crypto.subtle.decrypt(
+                { name: "AES-CBC", iv: iv },
+                key,
+                encryptedData
+            );
+
+            const decoder = new TextDecoder();
+            return decoder.decode(decryptedData);
+        }
+
+
+        // --- Logika Interaktif ---
+
+        // Mengambil elemen dari HMTL
+        const saltInput = document.getElementById('salt');
+
+        const plainTextInput = document.getElementById('plainText');
+        const encryptButton = document.getElementById('encryptButton');
+        const encryptResult = document.getElementById('encryptResult');
+
+        const encryptedTextInput = document.getElementById('encryptedText');
+        const decryptButton = document.getElementById('decryptButton');
+        const decryptResult = document.getElementById('decryptResult');
+
+        // Menambahkan event listener untuk tombol enkripsi
+        encryptButton.addEventListener('click', async () => {
+            const salt = saltInput.value;
+            const text = plainTextInput.value;
+
+            if (!salt || !text) {
+                alert("Salt dan teks untuk enkripsi tidak boleh kosong!");
+                return;
+            }
+
+            try {
+                const encrypted = await encrypt(text, salt);
+                encryptResult.textContent = encrypted;
+                // Otomatis salin hasil enkripsi ke field dekripsi
+                encryptedTextInput.value = encrypted;
+            } catch (error) {
+                encryptResult.textContent = "Error: " + error.message;
+            }
+        });
+
+        // Menambahkan event listener untuk tombol dekripsi
+        decryptButton.addEventListener('click', async () => {
+            const salt = saltInput.value;
+            const encryptedText = encryptedTextInput.value;
+
+            if (!salt || !encryptedText) {
+                alert("Salt dan teks terenkripsi tidak boleh kosong!");
+                return;
+            }
+
+            try {
+                const decrypted = await decrypt(encryptedText, salt);
+                decryptResult.textContent = decrypted;
+            } catch (error) {
+                // Memberi pesan error yang jelas jika dekripsi gagal (misal: salt salah)
+                decryptResult.textContent = "Gagal mendekripsi! Periksa kembali salt atau format teks terenkripsi.";
+                console.error("Decryption error:", error);
+            }
+        });
+    </script>
+
+</body>
+
+</html>
